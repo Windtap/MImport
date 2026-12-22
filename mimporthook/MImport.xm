@@ -18,9 +18,6 @@
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-const char* mimport_running = MIMPORT_JBROOT_C("/var/mobile/Media/mimport_running");
-const char* mimport_running_uploader = MIMPORT_JBROOT_C("/var/mobile/Media/mimport_running_uploader");
-
 static __strong NSString* const kPathWork = @"/"; // @"/var/mobile/Media/";
 static __strong NSString* const kExt = @"fileExtension";
 static __strong NSString* const kIsFileZip = @"isFileZip";
@@ -153,7 +150,7 @@ static void startServer()
 	while(isStartingServerInProgress) {
 		sleep(1/4);
 	}
-	if(!isStartingServerInProgress && access(mimport_running, F_OK) != 0) {
+	if(!isStartingServerInProgress && access(MImportRunningFlagPath(), F_OK) != 0) {
 		isStartingServerInProgress = YES;
 		__block UIProgressHUD* hud = [[UIProgressHUD alloc] init];
 		UIWindow* appWindow = [[UIApplication sharedApplication] keyWindow];
@@ -164,7 +161,7 @@ static void startServer()
 				[hud showInView:appWindow];
 			});
 		}
-		close(open(mimport_running, O_CREAT));
+		close(open(MImportRunningFlagPath(), O_CREAT));
 		//usleep(2400000);
 		while(true) {
 			@autoreleasepool {
@@ -1735,7 +1732,7 @@ static void launchMImportNow()
 			cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 			UISwitch *switchView = [[UISwitch alloc] initWithFrame:CGRectZero];
 			cell.accessoryView = switchView;
-			[switchView setOn:(access(mimport_running_uploader, F_OK) == 0) animated:NO];
+			[switchView setOn:(access(MImportRunningUploaderFlagPath(), F_OK) == 0) animated:NO];
 			[switchView addTarget:self action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
 		}
 	}
@@ -1746,9 +1743,9 @@ static void launchMImportNow()
 {
     UISwitch* switchControl = sender;
 	if(switchControl.on) {
-		close(open(mimport_running_uploader, O_CREAT));
+		close(open(MImportRunningUploaderFlagPath(), O_CREAT));
 	} else {
-		unlink(mimport_running_uploader);
+		unlink(MImportRunningUploaderFlagPath());
 	}
 	[self.tableView reloadData];
 }
@@ -1787,7 +1784,7 @@ static void launchMImportNow()
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
 	if (section == 0) {
-		if(access(mimport_running_uploader, F_OK) == 0) {
+		if(access(MImportRunningUploaderFlagPath(), F_OK) == 0) {
 			return [NSString stringWithFormat:@"Wi-Fi Sharing running at: http://%@:%@/", [self getIPAddress], @(PORT_SERVER_SHARE)];
 		}
 	}
@@ -4639,7 +4636,7 @@ __attribute__((constructor)) static void initialize_mimport()
 __attribute__((destructor)) static void finalize_mimport()
 {
 	@autoreleasepool {
-		unlink(mimport_running);
-		unlink(mimport_running_uploader);
+		unlink(MImportRunningFlagPath());
+		unlink(MImportRunningUploaderFlagPath());
 	}
 }

@@ -76,7 +76,10 @@ jobs:
           ln -sf /usr/lib/llvm-18/bin/llvm-strip "$THEOS/toolchain/linux/iphone/bin/strip"
           ln -sf /usr/lib/llvm-18/bin/llvm-nm "$THEOS/toolchain/linux/iphone/bin/nm"
           ln -sf /usr/lib/llvm-18/bin/llvm-lipo "$THEOS/toolchain/linux/iphone/bin/lipo"
-          ln -sf /usr/lib/llvm-18/bin/ld64.lld "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-ld"
+          # lld selects its Darwin driver from argv[0]; a symlink named after the
+          # Theos toolchain prefix would fall back to the ELF driver, so wrap it.
+          printf '#!/bin/sh\nexec /usr/lib/llvm-18/bin/ld64.lld "$@"\n' > "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-ld"
+          chmod +x "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-ld"
           for tool in clang clang++ ar ranlib strip nm lipo; do
             ln -sf "$THEOS/toolchain/linux/iphone/bin/$tool" "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-$tool"
           done

@@ -17,15 +17,12 @@
 static __strong MImportWebServer* _webServer;
 static __strong MImportWebUploader* _webServerUploader;
 
-const char* mimport_running = MIMPORT_JBROOT_C("/var/mobile/Media/mimport_running");
-const char* mimport_running_uploader = MIMPORT_JBROOT_C("/var/mobile/Media/mimport_running_uploader");
-
 #define MIMPORT_CACHE_URL "/var/mobile/Media/mImportCache.plist"
 
 static void disableServerAndCleanCache(BOOL cleanCache)
 {
-	unlink(mimport_running);
-	unlink(mimport_running_uploader);
+	unlink(MImportRunningFlagPath());
+	unlink(MImportRunningUploaderFlagPath());
 	if(cleanCache) {
 		system([NSString stringWithFormat:@"rm -rf %s", MIMPORT_CACHE_URL].UTF8String);
 	}
@@ -354,7 +351,7 @@ static int isFileZipAtPath(NSString* path)
 - (void)mimportChecker
 {
 	@autoreleasepool {
-		if(access(mimport_running, F_OK) == 0) {
+		if(access(MImportRunningFlagPath(), F_OK) == 0) {
 			if(!_webServer) {
 				[self mimportAllocServer];
 			}
@@ -366,7 +363,7 @@ static int isFileZipAtPath(NSString* path)
 				[_webServer stop];
 			}
 		}
-		if(access(mimport_running_uploader, F_OK) == 0) {
+		if(access(MImportRunningUploaderFlagPath(), F_OK) == 0) {
 			if(!_webServerUploader) {
 				_webServerUploader = [[objc_getClass("MImportWebUploader") alloc] initWithUploadDirectory:@"//var/mobile/"];
 				_webServerUploader.delegate = [MImportServer shared];
