@@ -668,6 +668,7 @@ static void MImport_import(NSURL *mediaURL, NSDictionary *mediaInfo, BOOL fetchT
 	genre     = [mediaInfo objectForKey:kGenre]?:[piDict objectForKey:kGenre];
 	composer  = [mediaInfo objectForKey:kComposer]?:[piDict objectForKey:kComposer];
 	lyric     = [mediaInfo objectForKey:kLyrics];
+	(void)lyric; // currently unused: lyrics entry is disabled in payload below
 	
 	int durationSecond = 0;
 	NSDateComponents *components = [[NSCalendar currentCalendar] components:NSCalendarUnitYear fromDate:[NSDate date]];
