@@ -77,6 +77,11 @@ jobs:
           ln -sf /usr/lib/llvm-18/bin/llvm-nm "$THEOS/toolchain/linux/iphone/bin/nm"
           ln -sf /usr/lib/llvm-18/bin/llvm-lipo "$THEOS/toolchain/linux/iphone/bin/lipo"
           ln -sf /usr/lib/llvm-18/bin/ld64.lld "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-ld"
+          for tool in clang clang++ ar ranlib strip nm lipo; do
+            ln -sf "$THEOS/toolchain/linux/iphone/bin/$tool" "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-$tool"
+          done
+          ln -sf /usr/lib/llvm-18/bin/llvm-objdump "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-objdump"
+          ln -sf /usr/lib/llvm-18/bin/llvm-objdump "$THEOS/toolchain/linux/iphone/bin/objdump"
           ln -sfn /usr/lib/llvm-18/include/c++/v1 "$THEOS/toolchain/linux/iphone/include/c++/v1"
           "$THEOS/toolchain/linux/iphone/bin/clang" --version
 
