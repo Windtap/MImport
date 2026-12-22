@@ -68,9 +68,11 @@ jobs:
             https://github.com/sbingner/llvm-project/releases/download/v10.0.0-2/linux-ios-arm64e-clang-toolchain.tar.lzma
           tar --lzma -xf /tmp/ios-toolchain.tar.lzma -C /tmp \
             ios-arm64e-clang-toolchain/bin/ld \
-            ios-arm64e-clang-toolchain/lib/libtapi.so.10
+            ios-arm64e-clang-toolchain/lib/libtapi.so.10 \
+            ios-arm64e-clang-toolchain/lib/libLLVM-10.so
           mv /tmp/ios-arm64e-clang-toolchain/bin/ld "$APPLE_LD/bin/ld"
           mv /tmp/ios-arm64e-clang-toolchain/lib/libtapi.so.10 "$APPLE_LD/lib/libtapi.so.10"
+          mv /tmp/ios-arm64e-clang-toolchain/lib/libLLVM-10.so "$APPLE_LD/lib/libLLVM-10.so"
           rm -rf /tmp/ios-toolchain.tar.lzma /tmp/ios-arm64e-clang-toolchain
 
           # ld64 is linked against ncurses 5, which Ubuntu 24.04 no longer ships.
