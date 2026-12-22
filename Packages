@@ -1,0 +1,38 @@
+Package: com.julioverne.mimport
+Version: 0.0.40
+Architecture: iphoneos-arm64
+Maintainer: waruhachi
+Installed-Size: 2520
+Depends: mobilesubstrate, unzip, unrar
+Filename: debs/MImport-rootless.deb
+Size: 301944
+MD5sum: ac49742984fc62227846401cbf8043f1
+SHA1: ed6bdf529cb411408f625bb0542985a38dfe2240
+SHA256: dedbc47bbeac40f86ae0412e78ad19f0026a57034fc4d5c5f77bda9ab3012a5a
+Section: Tweaks
+Homepage: https://twitter.com/ijulioverne
+Description: Import Music/Video directly from Music App for iOS 15-17 (rootless & roothide)
+Author: julioverne <julioverne@me.com>
+Depiction: https://windtap.github.io/MImport/depictions/com.julioverne.mimport/
+Icon: file:///Library/PreferenceBundles/MImport.bundle/icon@2x.png
+Name: MImport
+
+Package: com.julioverne.mimport
+Version: 0.0.40
+Architecture: iphoneos-arm64e
+Maintainer: waruhachi
+Installed-Size: 2488
+Depends: mobilesubstrate, unzip, unrar
+Filename: debs/MImport-roothide.deb
+Size: 297738
+MD5sum: 7728a3dbe6bce9726c738df812f94cdd
+SHA1: 4cb421e9c51d9af616f8cc0cde190118ed663618
+SHA256: c0b311d41d20dfd84d51c7193223b587846822a0c415123eec131eca81786935
+Section: Tweaks
+Homepage: https://twitter.com/ijulioverne
+Description: Import Music/Video directly from Music App for iOS 15-17 (rootless & roothide)
+Author: julioverne <julioverne@me.com>
+Depiction: https://windtap.github.io/MImport/depictions/com.julioverne.mimport/
+Icon: file:///Library/PreferenceBundles/MImport.bundle/icon@2x.png
+Name: MImport
+

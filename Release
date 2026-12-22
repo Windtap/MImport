@@ -1,0 +1,17 @@
+Origin: MImport
+Label: MImport
+Suite: stable
+Codename: stable
+Date: Tue, 22 Dec 2026 21:08:53 UTC
+Architectures: iphoneos-arm64 iphoneos-arm64e
+Components: main
+Description: MImport jailbreak tweak repository
+MD5Sum:
+ 4804f296a4042fe8c0830a28194e9e46             1441 Packages
+ 62b83dadc444ad962517571d04e5cb42              627 Packages.gz
+SHA1:
+ 761dd6b76aaf84e430f0291716b54d1a2848a73e             1441 Packages
+ 63d6865e5f0ca3bcd77874837256ef3127e0c0fd              627 Packages.gz
+SHA256:
+ be267d8592e9451054755166862a656ee13a90de3894e502f5abf42479adfc2a             1441 Packages
+ 4d5c6fdb54196def84c841aea88628ff6750113d2ea51db714af7e3de2d4bee5              627 Packages.gz
