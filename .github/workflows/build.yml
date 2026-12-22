@@ -245,7 +245,7 @@ jobs:
           mkdir -p repo-site/debs repo-site/depictions/com.julioverne.mimport
           cp packages/*.deb repo-site/debs/
           cd repo-site
-          dpkg-scanpackages debs /dev/null > Packages
+          dpkg-scanpackages --multiversion debs /dev/null > Packages
           gzip -kf Packages
           python3 - <<'PY'
           import hashlib, os, datetime
@@ -261,10 +261,10 @@ jobs:
               "Architectures: iphoneos-arm64 iphoneos-arm64e", "Components: main",
               "Description: MImport jailbreak tweak repository",
           ]
-          for algo in ("MD5Sum", "SHA1", "SHA256"):
+          for algo, hash_name in (("MD5Sum", "md5"), ("SHA1", "sha1"), ("SHA256", "sha256")):
               lines.append(algo + ":")
               for f in files:
-                  lines.append(f" {h(algo.lower(), f)} {os.path.getsize(f):>16} {f}")
+                  lines.append(f" {h(hash_name, f)} {os.path.getsize(f):>16} {f}")
           open("Release", "w").write("\n".join(lines) + "\n")
           PY
           OWNER="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
