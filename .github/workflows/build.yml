@@ -208,13 +208,10 @@ jobs:
                   lines.append(f" {h(algo.lower(), f)} {os.path.getsize(f):>16} {f}")
           open("Release", "w").write("\n".join(lines) + "\n")
           PY
-          cat > index.html <<'HTML'
-          <!doctype html><html lang="en"><head><meta charset="utf-8"><title>MImport Repo</title></head>
-          <body><h1>MImport Repo</h1>
-          <p><a href="sileo://source/https://egorkukanchikov.github.io/MImport/">Add to Sileo</a></p>
-          <p>APT source: <code>deb https://egorkukanchikov.github.io/MImport/ ./</code></p>
-          </body></html>
-          HTML
+          OWNER="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          REPONAME="${GITHUB_REPOSITORY#*/}"
+          REPO_URL="https://${OWNER}.github.io/${REPONAME}/"
+          printf '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>MImport Repo</title></head><body><h1>MImport Repo</h1><p><a href="sileo://source/%s">Add to Sileo</a></p><p>APT source: <code>deb %s ./</code></p></body></html>\n' "$REPO_URL" "$REPO_URL" > index.html
           cat > depictions/com.julioverne.mimport/index.html <<'HTML'
           <!doctype html><html lang="en"><head><meta charset="utf-8"><title>MImport</title></head>
           <body><h1>MImport</h1><p>Import Music/Video directly from the Music App (iOS 15-17, rootless &amp; roothide).</p></body></html>
