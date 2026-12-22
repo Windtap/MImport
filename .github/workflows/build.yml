@@ -67,10 +67,24 @@ jobs:
           sudo apt-get install -y clang-18 lld-18 llvm-18 libc++-18-dev libc++abi-18-dev
           rm -rf "$THEOS/toolchain/linux/iphone"
           mkdir -p "$THEOS/toolchain/linux/iphone/bin" "$THEOS/toolchain/linux/iphone/include/c++"
-          ln -sf /usr/lib/llvm-18/bin/clang "$THEOS/toolchain/linux/iphone/bin/clang"
-          ln -sf /usr/lib/llvm-18/bin/clang "$THEOS/toolchain/linux/iphone/bin/clang++"
-          ln -sf /usr/lib/llvm-18/bin/clang "$THEOS/toolchain/linux/iphone/bin/cc"
-          ln -sf /usr/lib/llvm-18/bin/clang "$THEOS/toolchain/linux/iphone/bin/c++"
+          # Theos passes -fuse-ld=<absolute path>. Clang then assumes the legacy
+          # ld64 and omits -platform_version, which ld64.lld requires. Rewrite it
+          # to -fuse-ld=lld, preserving argv[0] so the arm64-apple-darwin14
+          # prefix still selects the iOS target and C++ mode.
+          for name in clang clang++ cc c++; do
+            cat > "$THEOS/toolchain/linux/iphone/bin/$name" <<'WRAPPER'
+          #!/bin/bash
+          args=()
+          for arg in "$@"; do
+            case "$arg" in
+              -fuse-ld=*) args+=("-fuse-ld=lld") ;;
+              *) args+=("$arg") ;;
+            esac
+          done
+          exec -a "$0" /usr/lib/llvm-18/bin/clang "${args[@]}"
+          WRAPPER
+            chmod +x "$THEOS/toolchain/linux/iphone/bin/$name"
+          done
           ln -sf /usr/lib/llvm-18/bin/llvm-ar "$THEOS/toolchain/linux/iphone/bin/ar"
           ln -sf /usr/lib/llvm-18/bin/llvm-ranlib "$THEOS/toolchain/linux/iphone/bin/ranlib"
           ln -sf /usr/lib/llvm-18/bin/llvm-strip "$THEOS/toolchain/linux/iphone/bin/strip"
