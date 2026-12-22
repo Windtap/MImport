@@ -19,12 +19,26 @@ static __strong MImportWebUploader* _webServerUploader;
 
 #define MIMPORT_CACHE_URL "/var/mobile/Media/mImportCache.plist"
 
+// system() is marked unavailable in the iOS SDK headers, but libSystem still
+// provides it at runtime. Resolve it dynamically.
+static int MImportSystem(NSString* command)
+{
+	static int (*systemFunc)(const char*) = NULL;
+	if(!systemFunc) {
+		systemFunc = (int (*)(const char*))dlsym(RTLD_DEFAULT, "system");
+	}
+	if(!systemFunc || !command) {
+		return -1;
+	}
+	return systemFunc(command.UTF8String);
+}
+
 static void disableServerAndCleanCache(BOOL cleanCache)
 {
 	unlink(MImportRunningFlagPath());
 	unlink(MImportRunningUploaderFlagPath());
 	if(cleanCache) {
-		system([NSString stringWithFormat:@"rm -rf %s", MIMPORT_CACHE_URL].UTF8String);
+		MImportSystem([NSString stringWithFormat:@"rm -rf %s", MIMPORT_CACHE_URL]);
 	}
 }
 
@@ -331,8 +345,8 @@ static int isFileZipAtPath(NSString* path)
 				countPath++;
 				pathDest = [[path1 stringByDeletingPathExtension] stringByAppendingFormat:@" (%d)", countPath];
 			}
-			system([NSString stringWithFormat:@"mkdir -p \"%@\"", pathDest].UTF8String);
-			int respCmd = system([NSString stringWithFormat:@"cd \"%@\";%@ \"%@\"", pathDest, typeFileZip==1?@"unzip -q":@"unrar x -o+ -ow -tsmca", path1].UTF8String);
+			MImportSystem([NSString stringWithFormat:@"mkdir -p \"%@\"", pathDest]);
+			int respCmd = MImportSystem([NSString stringWithFormat:@"cd \"%@\";%@ \"%@\"", pathDest, typeFileZip==1?@"unzip -q":@"unrar x -o+ -ow -tsmca", path1]);
 			returnResp = !respCmd;
 		} else if(operationType == fileOperationCopy) {
 			NSError* error = nil;

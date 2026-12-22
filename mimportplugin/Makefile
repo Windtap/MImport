@@ -2,7 +2,7 @@ APPLICATION_NAME = mimportplugin
 
 $(APPLICATION_NAME)_FILES = mimportplugin.mm
 $(APPLICATION_NAME)_FRAMEWORKS = UIKit #QuartzCore CoreGraphics
-$(APPLICATION_NAME)_CFLAGS = -fobjc-arc
+$(APPLICATION_NAME)_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 $(APPLICATION_NAME)_USE_MODULES = 0
 $(APPLICATION_NAME)_LDFLAGS = -Wl,-segalign,4000
 

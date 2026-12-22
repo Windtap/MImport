@@ -6,6 +6,7 @@
 #import <sys/types.h>
 #import <dlfcn.h>
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <AppSupport/CPDistributedMessagingCenter.h>
 #import <AudioToolbox/AudioToolbox.h>
 

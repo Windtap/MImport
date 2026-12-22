@@ -9,6 +9,10 @@ static NSString *MImportSettingsPath(void)
 	return MIMPORT_JBROOT_NS(@"/var/mobile/Library/Preferences/com.julioverne.mimport.plist");
 }
 
+@interface PSListController (MImportPrivate)
+- (void)_returnKeyPressed:(id)arg1;
+@end
+
 @interface MImportController : PSListController {
 	UILabel* _label;
 	UILabel* underLabel;
@@ -96,7 +100,9 @@ static NSString *MImportSettingsPath(void)
 }
 - (void)_returnKeyPressed:(id)arg1
 {
-	[super _returnKeyPressed:arg1];
+	if ([PSListController instancesRespondToSelector:@selector(_returnKeyPressed:)]) {
+		[super _returnKeyPressed:arg1];
+	}
 	[self.view endEditing:YES];
 }
 
@@ -129,7 +135,12 @@ static NSString *MImportSettingsPath(void)
 		[headerView addSubview:_label];
 		[headerView addSubview:underLabel];
 		
-	[_table setTableHeaderView:headerView];
+	UITableView *table = nil;
+	@try {
+		table = [self valueForKey:@"table"];
+	} @catch (NSException *e) {
+	}
+	[table setTableHeaderView:headerView];
 	
 	[NSTimer scheduledTimerWithTimeInterval:0.5
                                      target:self

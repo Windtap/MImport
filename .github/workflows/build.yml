@@ -19,21 +19,11 @@ jobs:
       matrix:
         include:
           - scheme: rootless
-            arch: arm64
             deb_arch: iphoneos-arm64
-            output: MImport-rootless-arm64.deb
-          - scheme: rootless
-            arch: arm64e
-            deb_arch: iphoneos-arm64e
-            output: MImport-rootless-arm64e.deb
+            output: MImport-rootless.deb
           - scheme: roothide
-            arch: arm64
             deb_arch: iphoneos-arm64e
-            output: MImport-roothide-arm64.deb
-          - scheme: roothide
-            arch: arm64e
-            deb_arch: iphoneos-arm64e
-            output: MImport-roothide-arm64e.deb
+            output: MImport-roothide.deb
     steps:
       - uses: actions/checkout@v4
 
@@ -41,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y build-essential clang llvm lld make perl \
+          sudo apt-get install -y build-essential clang llvm make perl \
             dpkg-dev fakeroot libplist-dev libplist-utils libssl-dev \
             pkg-config git python3 curl xz-utils zstd
 
@@ -64,43 +54,71 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get install -y clang-18 lld-18 llvm-18 libc++-18-dev libc++abi-18-dev
+          sudo apt-get install -y clang-18 llvm-18 libc++-18-dev libc++abi-18-dev libxml2
           rm -rf "$THEOS/toolchain/linux/iphone"
           mkdir -p "$THEOS/toolchain/linux/iphone/bin" "$THEOS/toolchain/linux/iphone/include/c++"
-          # Theos passes -fuse-ld=<absolute path>. Clang then assumes the legacy
-          # ld64 and omits -platform_version, which ld64.lld requires. Rewrite it
-          # to -fuse-ld=lld, preserving argv[0] so the arm64-apple-darwin14
-          # prefix still selects the iOS target and C++ mode.
-          for name in clang clang++ cc c++; do
-            cat > "$THEOS/toolchain/linux/iphone/bin/$name" <<'WRAPPER'
+          TOOLCHAIN="$THEOS/toolchain/linux/iphone"
+
+          # ld64.lld does not support ARM64_RELOC_AUTHENTICATED_POINTER, which
+          # clang emits for arm64e Objective-C constants. Use Apple's ld64 from
+          # the sbingner toolchain, which supports arm64e pointer authentication.
+          APPLE_LD="$TOOLCHAIN/apple-ld"
+          mkdir -p "$APPLE_LD/bin" "$APPLE_LD/lib" "$APPLE_LD/compat"
+          curl -fsSL -o /tmp/ios-toolchain.tar.lzma \
+            https://github.com/sbingner/llvm-project/releases/download/v10.0.0-2/linux-ios-arm64e-clang-toolchain.tar.lzma
+          tar --lzma -xf /tmp/ios-toolchain.tar.lzma -C /tmp \
+            ios-arm64e-clang-toolchain/bin/ld \
+            ios-arm64e-clang-toolchain/lib/libtapi.so.10
+          mv /tmp/ios-arm64e-clang-toolchain/bin/ld "$APPLE_LD/bin/ld"
+          mv /tmp/ios-arm64e-clang-toolchain/lib/libtapi.so.10 "$APPLE_LD/lib/libtapi.so.10"
+          rm -rf /tmp/ios-toolchain.tar.lzma /tmp/ios-arm64e-clang-toolchain
+
+          # ld64 is linked against ncurses 5, which Ubuntu 24.04 no longer ships.
+          curl -fsSL -o /tmp/libtinfo5.deb \
+            https://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.4_amd64.deb
+          dpkg-deb -x /tmp/libtinfo5.deb "$APPLE_LD/compat"
+          rm -f /tmp/libtinfo5.deb
+
+          cat > "$TOOLCHAIN/bin/apple-ld.sh" <<'WRAPPER'
           #!/bin/bash
+          dir="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+          apple_ld="$dir/../apple-ld"
+          export LD_LIBRARY_PATH="$apple_ld/lib:$apple_ld/compat/lib/x86_64-linux-gnu:$apple_ld/compat/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$apple_ld/bin/ld" "$@"
+          WRAPPER
+          chmod +x "$TOOLCHAIN/bin/apple-ld.sh"
+          ln -sf apple-ld.sh "$TOOLCHAIN/bin/arm64-apple-darwin14-ld"
+
+          # Theos passes -fuse-ld=<path>. Point it at our ld64 wrapper and
+          # preserve argv[0] so the arm64-apple-darwin14 prefix still selects
+          # the iOS target and C++ mode.
+          for name in clang clang++ cc c++; do
+            cat > "$TOOLCHAIN/bin/$name" <<'WRAPPER'
+          #!/bin/bash
+          dir="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
           args=()
           for arg in "$@"; do
             case "$arg" in
-              -fuse-ld=*) args+=("-fuse-ld=lld") ;;
+              -fuse-ld=*) args+=("-fuse-ld=$dir/apple-ld.sh") ;;
               *) args+=("$arg") ;;
             esac
           done
           exec -a "$0" /usr/lib/llvm-18/bin/clang "${args[@]}"
           WRAPPER
-            chmod +x "$THEOS/toolchain/linux/iphone/bin/$name"
+            chmod +x "$TOOLCHAIN/bin/$name"
           done
-          ln -sf /usr/lib/llvm-18/bin/llvm-ar "$THEOS/toolchain/linux/iphone/bin/ar"
-          ln -sf /usr/lib/llvm-18/bin/llvm-ranlib "$THEOS/toolchain/linux/iphone/bin/ranlib"
-          ln -sf /usr/lib/llvm-18/bin/llvm-strip "$THEOS/toolchain/linux/iphone/bin/strip"
-          ln -sf /usr/lib/llvm-18/bin/llvm-nm "$THEOS/toolchain/linux/iphone/bin/nm"
-          ln -sf /usr/lib/llvm-18/bin/llvm-lipo "$THEOS/toolchain/linux/iphone/bin/lipo"
-          # lld selects its Darwin driver from argv[0]; a symlink named after the
-          # Theos toolchain prefix would fall back to the ELF driver, so wrap it.
-          printf '#!/bin/sh\nexec /usr/lib/llvm-18/bin/ld64.lld "$@"\n' > "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-ld"
-          chmod +x "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-ld"
+          ln -sf /usr/lib/llvm-18/bin/llvm-ar "$TOOLCHAIN/bin/ar"
+          ln -sf /usr/lib/llvm-18/bin/llvm-ranlib "$TOOLCHAIN/bin/ranlib"
+          ln -sf /usr/lib/llvm-18/bin/llvm-strip "$TOOLCHAIN/bin/strip"
+          ln -sf /usr/lib/llvm-18/bin/llvm-nm "$TOOLCHAIN/bin/nm"
+          ln -sf /usr/lib/llvm-18/bin/llvm-lipo "$TOOLCHAIN/bin/lipo"
           for tool in clang clang++ ar ranlib strip nm lipo; do
-            ln -sf "$THEOS/toolchain/linux/iphone/bin/$tool" "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-$tool"
+            ln -sf "$TOOLCHAIN/bin/$tool" "$TOOLCHAIN/bin/arm64-apple-darwin14-$tool"
           done
-          ln -sf /usr/lib/llvm-18/bin/llvm-objdump "$THEOS/toolchain/linux/iphone/bin/arm64-apple-darwin14-objdump"
-          ln -sf /usr/lib/llvm-18/bin/llvm-objdump "$THEOS/toolchain/linux/iphone/bin/objdump"
-          ln -sfn /usr/lib/llvm-18/include/c++/v1 "$THEOS/toolchain/linux/iphone/include/c++/v1"
-          "$THEOS/toolchain/linux/iphone/bin/clang" --version
+          ln -sf /usr/lib/llvm-18/bin/llvm-objdump "$TOOLCHAIN/bin/arm64-apple-darwin14-objdump"
+          ln -sf /usr/lib/llvm-18/bin/llvm-objdump "$TOOLCHAIN/bin/objdump"
+          ln -sfn /usr/lib/llvm-18/include/c++/v1 "$TOOLCHAIN/include/c++/v1"
+          "$TOOLCHAIN/bin/clang" --version
 
       - name: Checkout official SDKs
         shell: bash
@@ -135,16 +153,19 @@ jobs:
               -isystem "$THEOS/toolchain/linux/iphone/include/c++/v1" \
               -fsyntax-only -x objective-c++ -
 
-      - name: Set package architecture
+      - name: Set package metadata
         run: |
+          OWNER="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          REPONAME="${GITHUB_REPOSITORY#*/}"
           sed -i 's/^Architecture:.*/Architecture: ${{ matrix.deb_arch }}/' layout/DEBIAN/control
+          sed -i "s|^Depiction:.*|Depiction: https://${OWNER}.github.io/${REPONAME}/depictions/com.julioverne.mimport/|" layout/DEBIAN/control
 
       - name: Build package
         run: |
           set -euo pipefail
           make clean
           make package FINALPACKAGE=1 STRIP=0 \
-            ARCHS=${{ matrix.arch }} THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}
+            ARCHS="arm64 arm64e" THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}
 
       - name: Name and verify package
         shell: bash
@@ -161,7 +182,7 @@ jobs:
       - name: Upload DEB
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.scheme }}-${{ matrix.arch }}-package
+          name: ${{ matrix.scheme }}-package
           path: artifacts/*.deb
 
   release:
@@ -182,7 +203,7 @@ jobs:
           : > release_body.md
           shopt -s nullglob
           pkgs=(packages/*.deb)
-          test "${#pkgs[@]}" -eq 4
+          test "${#pkgs[@]}" -eq 2
           for pkg in "${pkgs[@]}"; do
             variant="$(basename "$pkg" .deb)"
             printf '### %s\n' "$variant" >> release_body.md

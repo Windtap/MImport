@@ -9,7 +9,8 @@ $(TWEAK_NAME)_FILES += ../libMImportWebServer/MImportWebServerDataRequest.m ../l
 $(TWEAK_NAME)_FILES += ../libMImportWebServer/MImportWebUploader.m
 $(TWEAK_NAME)_FILES += id3/frame.mm id3/header.mm id3/id3v2lib.mm id3/types.mm id3/utils.mm
 $(TWEAK_NAME)_FRAMEWORKS = UIKit Foundation CoreFoundation CydiaSubstrate AudioToolbox CFNetwork MobileCoreServices
-$(TWEAK_NAME)_CFLAGS = -fobjc-arc
+$(TWEAK_NAME)_LIBRARIES = z
+$(TWEAK_NAME)_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 $(TWEAK_NAME)_USE_MODULES = 0
 $(TWEAK_NAME)_LDFLAGS = -Wl,-segalign,4000
 

@@ -5,6 +5,7 @@
 #import <sys/stat.h>
 #import <sys/types.h>
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <AppSupport/CPDistributedMessagingCenter.h>
 
 #define NSLog(...)

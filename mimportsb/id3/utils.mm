@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#import <Foundation/Foundation.h>
 
 #include "utils.h"
 
@@ -819,7 +820,7 @@ void println_utf16(uint16_t* string, int size)
 
 char* get_path_to_file(const char* file)
 {
-    char* file_name = strrchr(file, '/');
+    const char* file_name = strrchr(file, '/');
     unsigned long size = strlen(file) - strlen(file_name) + 1; // 1 = trailing '/'
     
     char* file_path = (char*) safeAlloc(size * sizeof(char));

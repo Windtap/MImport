@@ -3,7 +3,7 @@ TWEAK_NAME = MImportKit
 $(TWEAK_NAME)_FILES = MImportKit.xm
 $(TWEAK_NAME)_FRAMEWORKS = UIKit Foundation CoreFoundation CydiaSubstrate
 $(TWEAK_NAME)_PRIVATE_FRAMEWORKS = 
-$(TWEAK_NAME)_CFLAGS = -fobjc-arc
+$(TWEAK_NAME)_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 $(TWEAK_NAME)_USE_MODULES = 0
 $(TWEAK_NAME)_LDFLAGS = -Wl,-segalign,4000
 
