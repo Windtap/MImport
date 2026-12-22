@@ -43,7 +43,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential clang llvm lld make perl \
             dpkg-dev fakeroot libplist-dev libplist-utils libssl-dev \
-            libtinfo5 pkg-config git python3 curl xz-utils zstd
+            pkg-config git python3 curl xz-utils zstd
 
           git clone --depth 1 https://github.com/ProcursusTeam/ldid /tmp/ldid-src
           make -C /tmp/ldid-src -j"$(nproc)"
