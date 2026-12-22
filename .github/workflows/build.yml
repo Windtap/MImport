@@ -71,22 +71,22 @@ jobs:
           rm -f /tmp/toolchain.tar.lzma
           "$THEOS/toolchain/linux/iphone/bin/clang" --version
 
+      # NOTE: the sbingner clang toolchain is too old for iPhoneOS17.5.sdk headers
+      # (TargetConditionals.h needs __is_target_os builtins), so build against
+      # the 16.5 SDK with deployment target 15.0 -- binaries run on iOS 17.0.
       - name: Checkout official SDKs
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$THEOS/sdks"
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/Tonwalter888/iOS-SDKs /tmp/ios-sdks
-          git -C /tmp/ios-sdks sparse-checkout set iPhoneOS17.5.sdk
-          cp -R /tmp/ios-sdks/iPhoneOS17.5.sdk "$THEOS/sdks/"
-          rm -rf /tmp/ios-sdks
+        uses: actions/checkout@v4
+        with:
+          repository: theos/sdks
+          ref: master
+          path: theos/sdks
 
       - name: Verify RootHide Theos dependencies
         run: |
           set -euo pipefail
           ls "$THEOS/sdks" || true
           find "$THEOS/vendor" -maxdepth 4 -iname '*roothide*' -o -maxdepth 4 -iname '*rootless*' | head -40 || true
-          test -d "$THEOS/sdks/iPhoneOS17.5.sdk"
+          test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
           test -f "$THEOS/vendor/include/rootless.h"
           test -f "$THEOS/vendor/include/roothide/roothide.h"
           test -f "$THEOS/vendor/lib/iphone/rootless/libroot.a"
@@ -99,7 +99,7 @@ jobs:
           printf '%s\n' '#include <stdint.h>' '#include <mach-o/dyld.h>' 'uint32_t value; uintptr_t address;' |
             "$THEOS/toolchain/linux/iphone/bin/clang" \
               -target arm64-apple-ios15.0 \
-              -isysroot "$THEOS/sdks/iPhoneOS17.5.sdk" \
+              -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" \
               -fno-modules -nostdinc++ \
               -isystem "$THEOS/toolchain/linux/iphone/include/c++/v1" \
               -fsyntax-only -x objective-c++ -
