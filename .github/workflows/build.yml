@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$THEOS/sdks"
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/xybp888/iOS-SDKs /tmp/ios-sdks
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/Tonwalter888/iOS-SDKs /tmp/ios-sdks
           git -C /tmp/ios-sdks sparse-checkout set iPhoneOS17.5.sdk
           cp -R /tmp/ios-sdks/iPhoneOS17.5.sdk "$THEOS/sdks/"
           rm -rf /tmp/ios-sdks
