@@ -21,11 +21,19 @@ jobs:
           - scheme: rootless
             arch: arm64
             deb_arch: iphoneos-arm64
-            output: MImport-rootless.deb
+            output: MImport-rootless-arm64.deb
+          - scheme: rootless
+            arch: arm64e
+            deb_arch: iphoneos-arm64e
+            output: MImport-rootless-arm64e.deb
+          - scheme: roothide
+            arch: arm64
+            deb_arch: iphoneos-arm64e
+            output: MImport-roothide-arm64.deb
           - scheme: roothide
             arch: arm64e
             deb_arch: iphoneos-arm64e
-            output: MImport-roothide.deb
+            output: MImport-roothide-arm64e.deb
     steps:
       - uses: actions/checkout@v4
 
@@ -73,7 +81,7 @@ jobs:
       - name: Verify RootHide Theos dependencies
         run: |
           set -euo pipefail
-          test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
+          test -d "$THEOS/sdks/iPhoneOS17.5.sdk"
           test -f "$THEOS/vendor/include/rootless.h"
           test -f "$THEOS/vendor/include/roothide/roothide.h"
           test -f "$THEOS/vendor/lib/iphone/rootless/libroot.a"
@@ -85,8 +93,8 @@ jobs:
           set -euo pipefail
           printf '%s\n' '#include <stdint.h>' '#include <mach-o/dyld.h>' 'uint32_t value; uintptr_t address;' |
             "$THEOS/toolchain/linux/iphone/bin/clang" \
-              -target arm64-apple-ios16.0 \
-              -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" \
+              -target arm64-apple-ios15.0 \
+              -isysroot "$THEOS/sdks/iPhoneOS17.5.sdk" \
               -fno-modules -nostdinc++ \
               -isystem "$THEOS/toolchain/linux/iphone/include/c++/v1" \
               -fsyntax-only -x objective-c++ -
@@ -117,7 +125,7 @@ jobs:
       - name: Upload DEB
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.scheme }}-package
+          name: ${{ matrix.scheme }}-${{ matrix.arch }}-package
           path: artifacts/*.deb
 
   release:
@@ -136,9 +144,11 @@ jobs:
         run: |
           set -euo pipefail
           : > release_body.md
-          for variant in rootless roothide; do
-            pkg="packages/MImport-${variant}.deb"
-            test -f "$pkg"
+          shopt -s nullglob
+          pkgs=(packages/*.deb)
+          test "${#pkgs[@]}" -eq 4
+          for pkg in "${pkgs[@]}"; do
+            variant="$(basename "$pkg" .deb)"
             printf '### %s\n' "$variant" >> release_body.md
             printf '* MD5: %s\n' "$(md5sum "$pkg" | awk '{ print $1 }')" >> release_body.md
             printf '* SHA1: %s\n' "$(sha1sum "$pkg" | awk '{ print $1 }')" >> release_body.md
@@ -155,3 +165,67 @@ jobs:
           draft: false
           prerelease: false
           make_latest: true
+
+  repo:
+    needs: build
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download all DEBs
+        uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Generate APT repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev gzip
+          mkdir -p repo-site/debs repo-site/depictions/com.julioverne.mimport
+          cp packages/*.deb repo-site/debs/
+          cd repo-site
+          dpkg-scanpackages debs /dev/null > Packages
+          gzip -kf Packages
+          python3 - <<'PY'
+          import hashlib, os, datetime
+          files = ["Packages", "Packages.gz"]
+          def h(algo, p):
+              m = hashlib.new(algo)
+              with open(p, "rb") as f:
+                  m.update(f.read())
+              return m.hexdigest()
+          lines = [
+              "Origin: MImport", "Label: MImport", "Suite: stable", "Codename: stable",
+              "Date: " + datetime.datetime.utcnow().strftime("%a, %d %b %Y %H:%M:%S UTC"),
+              "Architectures: iphoneos-arm64 iphoneos-arm64e", "Components: main",
+              "Description: MImport jailbreak tweak repository",
+          ]
+          for algo in ("MD5Sum", "SHA1", "SHA256"):
+              lines.append(algo + ":")
+              for f in files:
+                  lines.append(f" {h(algo.lower(), f)} {os.path.getsize(f):>16} {f}")
+          open("Release", "w").write("\n".join(lines) + "\n")
+          PY
+          cat > index.html <<'HTML'
+          <!doctype html><html lang="en"><head><meta charset="utf-8"><title>MImport Repo</title></head>
+          <body><h1>MImport Repo</h1>
+          <p><a href="sileo://source/https://egorkukanchikov.github.io/MImport/">Add to Sileo</a></p>
+          <p>APT source: <code>deb https://egorkukanchikov.github.io/MImport/ ./</code></p>
+          </body></html>
+          HTML
+          cat > depictions/com.julioverne.mimport/index.html <<'HTML'
+          <!doctype html><html lang="en"><head><meta charset="utf-8"><title>MImport</title></head>
+          <body><h1>MImport</h1><p>Import Music/Video directly from the Music App (iOS 15-17, rootless &amp; roothide).</p></body></html>
+          HTML
+
+      - name: Publish repository to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./repo-site
+          publish_branch: gh-pages
+          force_orphan: false
+          user_name: github-actions[bot]
+          user_email: 41898282+github-actions[bot]@users.noreply.github.com

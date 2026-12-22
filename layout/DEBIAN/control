@@ -2,11 +2,11 @@ Package: com.julioverne.mimport
 Name: MImport
 Version: 0.0.40
 Architecture: iphoneos-arm64
-Description: Import Music/Video directly from Music App for iOS 16+
+Description: Import Music/Video directly from Music App for iOS 15-17 (rootless & roothide)
 Maintainer: waruhachi
 Author: julioverne <julioverne@me.com>
 Section: Tweaks
 Depends: mobilesubstrate, unzip, unrar
 Homepage: https://twitter.com/ijulioverne
-Depiction: https://julioverne.github.io/description.html?id=com.julioverne.mimport
+Depiction: https://egorkukanchikov.github.io/MImport/depictions/com.julioverne.mimport/
 Icon: file:///Library/PreferenceBundles/MImport.bundle/icon@2x.png
