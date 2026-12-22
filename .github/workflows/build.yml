@@ -72,15 +72,20 @@ jobs:
           "$THEOS/toolchain/linux/iphone/bin/clang" --version
 
       - name: Checkout official SDKs
-        uses: actions/checkout@v4
-        with:
-          repository: theos/sdks
-          ref: master
-          path: theos/sdks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$THEOS/sdks"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/xybp888/iOS-SDKs /tmp/ios-sdks
+          git -C /tmp/ios-sdks sparse-checkout set iPhoneOS17.5.sdk
+          cp -R /tmp/ios-sdks/iPhoneOS17.5.sdk "$THEOS/sdks/"
+          rm -rf /tmp/ios-sdks
 
       - name: Verify RootHide Theos dependencies
         run: |
           set -euo pipefail
+          ls "$THEOS/sdks" || true
+          find "$THEOS/vendor" -maxdepth 4 -iname '*roothide*' -o -maxdepth 4 -iname '*rootless*' | head -40 || true
           test -d "$THEOS/sdks/iPhoneOS17.5.sdk"
           test -f "$THEOS/vendor/include/rootless.h"
           test -f "$THEOS/vendor/include/roothide/roothide.h"
