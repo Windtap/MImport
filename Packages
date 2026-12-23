@@ -1,14 +1,14 @@
 Package: com.julioverne.mimport
-Version: 0.0.40
+Version: 0.0.41
 Architecture: iphoneos-arm64
 Maintainer: waruhachi
-Installed-Size: 2520
+Installed-Size: 2352
 Depends: mobilesubstrate, unzip, unrar
 Filename: debs/MImport-rootless.deb
-Size: 301944
-MD5sum: ac49742984fc62227846401cbf8043f1
-SHA1: ed6bdf529cb411408f625bb0542985a38dfe2240
-SHA256: dedbc47bbeac40f86ae0412e78ad19f0026a57034fc4d5c5f77bda9ab3012a5a
+Size: 300934
+MD5sum: 9d6a7020418d7ba7e72bce0a74396158
+SHA1: 452c352db1fd112b17e21b2a493b3769d03f317b
+SHA256: ada1542ec913a58725d018e73410ee35ac9f82391e7ea52c51784a07e38f644b
 Section: Tweaks
 Homepage: https://twitter.com/ijulioverne
 Description: Import Music/Video directly from Music App for iOS 15-17 (rootless & roothide)
@@ -18,16 +18,16 @@ Icon: file:///Library/PreferenceBundles/MImport.bundle/icon@2x.png
 Name: MImport
 
 Package: com.julioverne.mimport
-Version: 0.0.40
+Version: 0.0.41
 Architecture: iphoneos-arm64e
 Maintainer: waruhachi
-Installed-Size: 2488
+Installed-Size: 2320
 Depends: mobilesubstrate, unzip, unrar
 Filename: debs/MImport-roothide.deb
-Size: 297738
-MD5sum: 7728a3dbe6bce9726c738df812f94cdd
-SHA1: 4cb421e9c51d9af616f8cc0cde190118ed663618
-SHA256: c0b311d41d20dfd84d51c7193223b587846822a0c415123eec131eca81786935
+Size: 295614
+MD5sum: 0d78049538219ea323e978802ae52af4
+SHA1: 50b6834f2b80fa635bfc3ba36c388a76c97043fc
+SHA256: 6e87fbc09f4847e4504d2bf37108ac392b5204e538566185f22d9ed898aea063
 Section: Tweaks
 Homepage: https://twitter.com/ijulioverne
 Description: Import Music/Video directly from Music App for iOS 15-17 (rootless & roothide)
