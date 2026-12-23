@@ -144,44 +144,117 @@ static NSString * formatFileSizeFromBytes(long long fileSize)
     return [NSByteCountFormatter stringFromByteCount:fileSize countStyle:NSByteCountFormatterCountStyleFile];
 }
 
+static void launchMImportNow(void);
+static NSURL* fixURLRemoteOrLocalWithPath(NSString* inPath);
 static BOOL isStartingServerInProgress;
+
+static BOOL MImportServerReachable(void)
+{
+	@autoreleasepool {
+		NSError *error = nil;
+		NSMutableURLRequest *Request = [[NSMutableURLRequest alloc] initWithURL:[NSURL URLWithString:kUrlServer] cachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData timeoutInterval:1];
+		NSData *receivedData = [NSURLConnection sendSynchronousRequest:Request returningResponse:nil error:&error];
+		return (!error && receivedData != nil);
+	}
+}
+
 static void startServer()
 {
-	while(isStartingServerInProgress) {
-		sleep(1/4);
+	// Wait (with a real sleep) for any in-progress attempt to finish.
+	int spins = 0;
+	while(isStartingServerInProgress && spins < 100) {
+		usleep(100000);
+		spins++;
 	}
-	if(!isStartingServerInProgress && access(MImportRunningFlagPath(), F_OK) != 0) {
-		isStartingServerInProgress = YES;
-		__block UIProgressHUD* hud = [[UIProgressHUD alloc] init];
-		UIWindow* appWindow = [[UIApplication sharedApplication] keyWindow];
+	if(isStartingServerInProgress) {
+		return;
+	}
+	// If the flag already exists but the server is not actually reachable
+	// (stale flag after a SpringBoard crash/restart), fall through and
+	// re-create it instead of trusting the flag forever.
+	if(access(MImportRunningFlagPath(), F_OK) == 0 && MImportServerReachable()) {
+		return;
+	}
+	isStartingServerInProgress = YES;
+	__block UIProgressHUD* hud = [[UIProgressHUD alloc] init];
+	__block UIWindow* appWindow = nil;
+	void (^setupHUD)(void) = ^{
+		appWindow = [[UIApplication sharedApplication] keyWindow];
 		if(appWindow) {
-			dispatch_async(dispatch_get_main_queue(), ^(void) {
-				appWindow.userInteractionEnabled = NO;
-				[hud setText:@"Starting MImport..."];
-				[hud showInView:appWindow];
-			});
+			appWindow.userInteractionEnabled = NO;
+			[hud setText:@"Starting MImport..."];
+			[hud showInView:appWindow];
 		}
-		close(open(MImportRunningFlagPath(), O_CREAT));
-		//usleep(2400000);
-		while(true) {
-			@autoreleasepool {
-				sleep(1/3);
-				NSError *error = nil;
-				NSMutableURLRequest *Request = [[NSMutableURLRequest alloc]	initWithURL:[NSURL URLWithString:kUrlServer] cachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData timeoutInterval:4];
-				__autoreleasing NSData *receivedData = [NSURLConnection sendSynchronousRequest:Request returningResponse:nil error:&error];
-				if(!error && receivedData) {
-					break;
-				}
-			}
-		}
+	};
+	if([NSThread isMainThread]) {
+		setupHUD();
+	} else {
+		dispatch_sync(dispatch_get_main_queue(), setupHUD);
+	}
+	int fd = open(MImportRunningFlagPath(), O_CREAT | O_WRONLY, 0644);
+	if(fd >= 0) {
+		close(fd);
+	}
+	// Bounded wait: the old code looped forever (sleep(1/3) == sleep(0)),
+	// so a dead SpringBoard server left the HUD up and the UI disabled
+	// permanently. Give up after ~10 seconds and report the failure.
+	BOOL started = NO;
+	for(int attempt = 0; attempt < 20 && !started; attempt++) {
+		usleep(250000);
+		started = MImportServerReachable();
+	}
+	dispatch_async(dispatch_get_main_queue(), ^{
 		if(appWindow) {
-			dispatch_async(dispatch_get_main_queue(), ^(void) {
-				appWindow.userInteractionEnabled = YES;
+			appWindow.userInteractionEnabled = YES;
+		}
+		if(!started && appWindow) {
+			[hud setText:@"MImport server failed to start"];
+			[hud showInView:appWindow];
+			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
 				[hud hide];
 			});
+		} else {
+			[hud hide];
 		}
-		isStartingServerInProgress = NO;
+	});
+	if(!started) {
+		unlink(MImportRunningFlagPath());
 	}
+	isStartingServerInProgress = NO;
+}
+
+// Handles a file handed over by the SpringBoard web uploader. The uploader
+// writes the path to mimport_incoming.plist and posts a Darwin notification;
+// there is deliberately no NSURL/UIApplication hook involved (the old
+// NSURL -scheme hook ran inside every URL operation in Music and was removed
+// for iOS 17 safety).
+static void MImportHandleIncomingFile(void)
+{
+	@try {
+		NSString *incomingPath = MIMPORT_JBROOT_NS(@"/var/mobile/Media/mimport_incoming.plist");
+		NSDictionary *incoming = [NSDictionary dictionaryWithContentsOfFile:incomingPath];
+		NSString *pathString = [incoming[@"path"] isKindOfClass:[NSString class]] ? incoming[@"path"] : nil;
+		if(!pathString.length) {
+			return;
+		}
+		[[NSFileManager defaultManager] removeItemAtPath:incomingPath error:nil];
+		receivedURLMImport = fixURLRemoteOrLocalWithPath(pathString);
+		needShowAgainMImportURL = YES;
+		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+			startServer();
+			dispatch_async(dispatch_get_main_queue(), ^{
+				launchMImportNow();
+			});
+		});
+	} @catch (NSException * e) {
+	}
+}
+
+static void MImportIncomingNotificationReceived(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo)
+{
+	dispatch_async(dispatch_get_main_queue(), ^{
+		MImportHandleIncomingFile();
+	});
 }
 
 
@@ -248,7 +321,9 @@ static NSString* encodeBase64WithData(NSData* theData)
 	}
 }
 
-static NSData * base64DataFromString(NSString * string)
+// Retained for compatibility; the iOS 17 incoming-file flow passes raw
+// paths, so this decoder is no longer called from the URL hook (removed).
+static __attribute__((unused)) NSData * base64DataFromString(NSString * string)
 {
 	@autoreleasepool {
 		unsigned long ixtext, lentext;
@@ -1972,59 +2047,60 @@ static void openImportFrom(UIViewController* instanceSelf)
 
 @interface UINavigationBar ()
 - (void)launchMImport;
+- (void)callLaunchMImportFromURL;
+- (void)launchMImportFromURL;
 @end
 
 %hook UINavigationBar
 -(void)layoutSubviews
 {
 	%orig;
-	BOOL hasButton = NO;
-	for(UIBarButtonItem* now in self.topItem.rightBarButtonItems) {
-		if (now.tag == 4) {
-			hasButton = YES;
-			break;
+	// Install the button at most once per bar, and never mutate
+	// rightBarButtonItems from inside layout (the old code did both,
+	// and re-registered a notification observer on every layout pass).
+	static char kMImportButtonInstalledKey;
+	if(objc_getAssociatedObject(self, &kMImportButtonInstalledKey)) {
+		return;
+	}
+	objc_setAssociatedObject(self, &kMImportButtonInstalledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	__weak UINavigationBar *weakSelf = self;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		@try {
+			UINavigationBar *bar = weakSelf;
+			if(!bar || !bar.window || !bar.topItem) {
+				return;
+			}
+			for(UIBarButtonItem* now in bar.topItem.rightBarButtonItems) {
+				if (now.tag == 4) {
+					return;
+				}
+			}
+			__strong UIBarButtonItem* kBTLaunch = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemOrganize target:bar action:@selector(launchMImport)];
+			kBTLaunch.tag = 4;
+			NSMutableArray* BT = [bar.topItem.rightBarButtonItems ?: @[] mutableCopy];
+			[BT addObject:kBTLaunch];
+			bar.topItem.rightBarButtonItems = [BT copy];
+		} @catch (NSException * e) {
 		}
-	}
-	
-	if (!hasButton) {
-		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(callLaunchMImportFromURL) name:@"com.julioverne.mimport/callback" object:nil];
-		__strong UIBarButtonItem* kBTLaunch = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemOrganize target:self action:@selector(launchMImport)];
-		kBTLaunch.tag = 4;
-		__autoreleasing NSMutableArray* BT = [self.topItem.rightBarButtonItems?:[NSArray array] mutableCopy];
-		[BT addObject:kBTLaunch];
-		self.topItem.rightBarButtonItems = [BT copy];
-	}
+	});
 }
 %new
 -(void)callLaunchMImportFromURL
 {
 	if(needShowAgainMImportURL) {
 		needShowAgainMImportURL = NO;
-		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(launchMImportFromURL) object:receivedURLMImport];
-		[self performSelector:@selector(launchMImportFromURL) withObject:receivedURLMImport afterDelay:1.5];
+		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+			startServer();
+			dispatch_async(dispatch_get_main_queue(), ^{
+				launchMImportNow();
+			});
+		});
 	}
 }
 %new
 - (void)launchMImportFromURL
 {
-	if(!receivedURLMImport) {
-		return;
-	}
-	[self launchMImport];
-	/*dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-			startServer();
-			dispatch_async(dispatch_get_main_queue(), ^(void) {
-				@try {
-					MImportEditTagListController* NVBFromURL = [[%c(MImportEditTagListController) alloc] initWithURL:receivedURLMImport];
-					NVBFromURL.isFromURL = YES;
-					UINavigationController *navCon = [[UINavigationController alloc] initWithRootViewController:NVBFromURL];
-					
-					UIViewController *vc = [(UIWindow*)[UIApplication sharedApplication].delegate rootViewController];
-					[vc presentViewController:navCon animated:YES completion:nil];
-				} @catch (NSException * e) {
-				}
-			});
-	});*/
+	[self callLaunchMImportFromURL];
 }
 %new
 - (void)launchMImport
@@ -2034,7 +2110,7 @@ static void openImportFrom(UIViewController* instanceSelf)
 	}
 	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
 		startServer();
-		dispatch_async(dispatch_get_main_queue(), ^(void) {
+		dispatch_async(dispatch_get_main_queue(), ^{
 			launchMImportNow();
 		});
 	});
@@ -4511,49 +4587,11 @@ static NSString * formatTimeFromSeconds(int numberOfSeconds)
 
 
 
-%hook NSURL
-- (id)scheme
-{
-	id ret = %orig;
-	if(ret) {
-		@try{
-			if([ret isEqualToString:@"music"] && [[self lastPathComponent] isEqualToString:@"mimport"]) {
-				if(NSString* query = [self query]) {
-					NSMutableDictionary *queryStringDictionary = [[NSMutableDictionary alloc] init];
-					NSArray *urlComponents = [query componentsSeparatedByString:@"&"];
-					for (NSString *keyValuePair in urlComponents) {
-						NSArray *pairComponents = [keyValuePair componentsSeparatedByString:@"="];
-						NSString *key = [[pairComponents firstObject] stringByRemovingPercentEncoding];
-						NSString *value = [[pairComponents lastObject] stringByRemovingPercentEncoding];
-						queryStringDictionary[key] = value;
-					}
-					
-					receivedURLMImport_autoFetchTags = [queryStringDictionary objectForKey:@"fetchTags"]!=nil;
-					
-					if([queryStringDictionary objectForKey:@"path"] && (!receivedURLMImport || (receivedURLMImport && ![[queryStringDictionary objectForKey:@"path"] isEqualToString:[receivedURLMImport absoluteString]]))) {
-						needShowAgainMImportURL = YES;
-						receivedURLMImport = fixURLRemoteOrLocalWithPath([queryStringDictionary objectForKey:@"path"]);
-						//NSLog(@"***** DETECTEDRECEIVE URL: %@", receivedURLMImport);
-						[[NSNotificationCenter defaultCenter] performSelector:@selector(postNotificationName:) withObject:@"com.julioverne.mimport/callback" afterDelay:0.5];
-					} else if(queryStringDictionary[@"pathBase"] && (!receivedURLMImport || (receivedURLMImport && ![queryStringDictionary[@"pathBase"] isEqualToString:[receivedURLMImport absoluteString]]))) {
-						needShowAgainMImportURL = YES;
-						NSString* receivedURLMImportBase64 = queryStringDictionary[@"pathBase"];
-						receivedURLMImportBase64 = [receivedURLMImportBase64 stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
-						receivedURLMImportBase64 = [receivedURLMImportBase64 stringByReplacingOccurrencesOfString:@"-" withString:@"+"];
-						receivedURLMImportBase64 = [receivedURLMImportBase64 stringByReplacingOccurrencesOfString:@"." withString:@"="];
-						receivedURLMImport = [NSURL URLWithString:[[NSString alloc] initWithData:base64DataFromString(receivedURLMImportBase64) encoding:NSUTF8StringEncoding]];
-						//NSLog(@"***** DETECTED RECEIVE URL: %@", receivedURLMImport);
-						[[NSNotificationCenter defaultCenter] performSelector:@selector(postNotificationName:) withObject:@"com.julioverne.mimport/callback" afterDelay:0.5];
-					}
-				}
-				ret = @"https";
-			}
-		} @catch (NSException * e) {
-		}
-	}	
-	return ret;
-}
-%end
+// NOTE(iOS 17 safety): the old %hook NSURL -scheme implementation was
+// removed. It executed on every NSURL operation in the Music process and
+// rewrote the scheme of music:// URLs to https. Incoming uploads are now
+// delivered via mimport_incoming.plist + a Darwin notification (see
+// MImportHandleIncomingFile), which needs no URL hooks at all.
 
 @interface MusicOPageHeaderContentViewController : UIViewController
 @property (assign) UIView* accessoryView;
@@ -4623,13 +4661,33 @@ static NSString * formatTimeFromSeconds(int numberOfSeconds)
 __attribute__((constructor)) static void initialize_mimport()
 {
 	%init;
+	// The PageHeader accessory-view trick targets the iOS 10-era Music UI.
+	// On iOS 17 Music is SwiftUI-based and that class/property path no
+	// longer exists, so only enable it when every capability is present.
+	NSInteger majorOS = [[NSProcessInfo processInfo] operatingSystemVersion].majorVersion;
 	Class pageHeader = objc_getClass("Music.PageHeaderContentViewController");
-	if (pageHeader &&
+	if (majorOS < 17 &&
+		pageHeader &&
 		class_getInstanceMethod(pageHeader, @selector(viewDidLoad)) &&
-		class_getInstanceMethod(pageHeader, @selector(viewDidLayoutSubviews))) {
+		class_getInstanceMethod(pageHeader, @selector(viewDidLayoutSubviews)) &&
+		class_getInstanceMethod(pageHeader, @selector(accessoryView)) &&
+		class_getInstanceMethod(pageHeader, @selector(setAccessoryView:)) &&
+		[[UIBarButtonItem class] instancesRespondToSelector:@selector(createViewForNavigationItem:)]) {
 		%init(MusicIOS10, MusicOPageHeaderContentViewController = pageHeader);
 	}
-	
+
+	// Watch for uploads handed over by the SpringBoard uploader (Darwin
+	// notification) and drain any file left over from a previous session.
+	CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+		NULL,
+		MImportIncomingNotificationReceived,
+		CFSTR("com.julioverne.mimport/incoming"),
+		NULL,
+		CFNotificationSuspensionBehaviorDeliverImmediately);
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		MImportHandleIncomingFile();
+	});
+
 	showAllFileTypes = [[[NSUserDefaults standardUserDefaults] objectForKey:@"MImport-AnyFile"]?:@NO boolValue];
 }
 

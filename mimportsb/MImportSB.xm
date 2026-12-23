@@ -17,28 +17,74 @@
 static __strong MImportWebServer* _webServer;
 static __strong MImportWebUploader* _webServerUploader;
 
-#define MIMPORT_CACHE_URL "/var/mobile/Media/mImportCache.plist"
+#import <spawn.h>
+#import <sys/wait.h>
+extern char **environ;
 
-// system() is marked unavailable in the iOS SDK headers, but libSystem still
-// provides it at runtime. Resolve it dynamically.
-static int MImportSystem(NSString* command)
+static void MImportSBAllocServer(void);
+static void MImportSBRunChecker(void);
+
+// iOS 17 debugging aid: NSLog is compiled out in this file, so server
+// lifecycle events go to a small log file the user can inspect over SSH.
+static void MImportSBLog(NSString *message)
 {
-	static int (*systemFunc)(const char*) = NULL;
-	if(!systemFunc) {
-		systemFunc = (int (*)(const char*))dlsym(RTLD_DEFAULT, "system");
+	@autoreleasepool {
+		NSString *path = MIMPORT_JBROOT_NS(@"/var/mobile/Media/mimport_sb.log");
+		NSString *line = [NSString stringWithFormat:@"%@ %@\n", [NSDate date], message];
+		NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
+		if(!fh) {
+			[[NSFileManager defaultManager] createFileAtPath:path contents:nil attributes:nil];
+			fh = [NSFileHandle fileHandleForWritingAtPath:path];
+		}
+		if(fh) {
+			[fh seekToEndOfFile];
+			[fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+			[fh closeFile];
+		}
 	}
-	if(!systemFunc || !command) {
-		return -1;
-	}
-	return systemFunc(command.UTF8String);
 }
+
+static NSTimeInterval MImportSBLastActivity;
+static dispatch_block_t MImportSBTimeoutBlock;
+
+// Runs an extractor binary directly (no shell), so archive paths containing
+// spaces or quotes cannot break/inject the command line.
+static BOOL MImportRunExtractor(NSString *binaryName, NSArray *args)
+{
+	NSString *binaryRelativePath = [NSString stringWithFormat:@"/usr/bin/%@", binaryName];
+	NSString *binary = MIMPORT_JBROOT_NS(binaryRelativePath);
+	NSMutableArray *argvList = [NSMutableArray arrayWithObject:binary];
+	[argvList addObjectsFromArray:args];
+	NSUInteger argc = [argvList count];
+	char **argvC = (char **)calloc(argc + 1, sizeof(char *));
+	NSMutableArray *argStrings = [NSMutableArray array]; // keeps NSStrings alive during spawn
+	for(NSUInteger i = 0; i < argc; i++) {
+		NSString *argString = [argvList[i] description];
+		[argStrings addObject:argString];
+		argvC[i] = (char *)[argString UTF8String];
+	}
+	argvC[argc] = NULL;
+	pid_t pid = 0;
+	int spawnResult = posix_spawn(&pid, [binary fileSystemRepresentation], NULL, NULL, argvC, environ);
+	free(argvC);
+	if(spawnResult != 0) {
+		return NO;
+	}
+	int status = 0;
+	if(waitpid(pid, &status, 0) < 0) {
+		return NO;
+	}
+	return (WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+#define MIMPORT_CACHE_URL "/var/mobile/Media/mImportCache.plist"
 
 static void disableServerAndCleanCache(BOOL cleanCache)
 {
 	unlink(MImportRunningFlagPath());
 	unlink(MImportRunningUploaderFlagPath());
 	if(cleanCache) {
-		MImportSystem([NSString stringWithFormat:@"rm -rf %s", MIMPORT_CACHE_URL]);
+		[[NSFileManager defaultManager] removeItemAtPath:MIMPORT_JBROOT_NS(@"/var/mobile/Media/mImportCache.plist") error:nil];
 	}
 }
 
@@ -98,6 +144,7 @@ static int isFileZipAtPath(NSString* path)
 @interface MImportServer : NSObject <MImportWebUploaderDelegate>
 +(MImportServer*)shared;
 - (void)resetTimeOutCheck;
+- (void)mimportSBCheckerTick;
 @end
 @implementation MImportServer
 +(MImportServer*)shared
@@ -110,12 +157,26 @@ static int isFileZipAtPath(NSString* path)
 }
 - (void)resetTimeOutCheck
 {
-	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(mimportTimeoutServer) object:nil];
-	[self performSelector:@selector(mimportTimeoutServer) withObject:nil afterDelay:SERVER_TIMEOUT_SECONDS];
+	@synchronized(self) {
+		MImportSBLastActivity = [NSDate timeIntervalSinceReferenceDate];
+		if(MImportSBTimeoutBlock) {
+			dispatch_block_cancel(MImportSBTimeoutBlock);
+			MImportSBTimeoutBlock = nil;
+		}
+		dispatch_block_t block = ^{
+			disableServerAndCleanCache(YES);
+		};
+		MImportSBTimeoutBlock = block;
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(SERVER_TIMEOUT_SECONDS * NSEC_PER_SEC)), dispatch_get_main_queue(), block);
+	}
 }
 - (void)mimportTimeoutServer
 {
 	disableServerAndCleanCache(YES);
+}
+- (void)mimportSBCheckerTick
+{
+	MImportSBRunChecker();
 }
 
 - (void)webUploader:(MImportWebUploader*)uploader didUploadFileAtPath:(NSString*)path
@@ -128,6 +189,13 @@ static int isFileZipAtPath(NSString* path)
 		base64StringURL = [base64StringURL stringByReplacingOccurrencesOfString:@"+" withString:@"-"];
 		base64StringURL = [base64StringURL stringByReplacingOccurrencesOfString:@"=" withString:@"."];
 		if(base64StringURL) {
+			// Hand the file to the Music tweak without any URL hooks:
+			// write the path to a file and post a Darwin notification.
+			// The music:// openURL below only brings Music to the
+			// foreground; Music itself ignores the URL.
+			NSString *incomingPath = MIMPORT_JBROOT_NS(@"/var/mobile/Media/mimport_incoming.plist");
+			[@{@"path": [url absoluteString]} writeToFile:incomingPath atomically:YES];
+			CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.julioverne.mimport/incoming"), NULL, NULL, YES);
 			[[UIApplication sharedApplication] openURL:[NSURL URLWithString:[NSString stringWithFormat:@"music:///mimport?pathBase=%@", base64StringURL]]];
 		}
 	}
@@ -140,12 +208,15 @@ static int isFileZipAtPath(NSString* path)
 {
     %orig;
 	disableServerAndCleanCache(NO);
-	[NSTimer scheduledTimerWithTimeInterval:kMaxIdleTimeSeconds target:self selector:@selector(mimportChecker) userInfo:nil repeats:YES];
+	// The repeating checker timer is installed once from %ctor (see
+	// MImportSBInstallCheckerTimer); hooking SpringBoard's launch method
+	// alone was unreliable on iOS 17 (the method may not be found on the
+	// class, in which case the timer was never scheduled and the file
+	// server never started).
 }
 %new
-- (void)mimportAllocServer
-{
-	if(_webServer) {
+static void MImportSBAllocServer(void)
+{	if(_webServer) {
 		return;
 	}
 	//dlopen("/usr/lib/libMImportWebServer.dylib", RTLD_LAZY | RTLD_GLOBAL);
@@ -345,9 +416,21 @@ static int isFileZipAtPath(NSString* path)
 				countPath++;
 				pathDest = [[path1 stringByDeletingPathExtension] stringByAppendingFormat:@" (%d)", countPath];
 			}
-			MImportSystem([NSString stringWithFormat:@"mkdir -p \"%@\"", pathDest]);
-			int respCmd = MImportSystem([NSString stringWithFormat:@"cd \"%@\";%@ \"%@\"", pathDest, typeFileZip==1?@"unzip -q":@"unrar x -o+ -ow -tsmca", path1]);
-			returnResp = !respCmd;
+			@try {
+				[[NSFileManager defaultManager] createDirectoryAtPath:pathDest withIntermediateDirectories:YES attributes:nil error:nil];
+				if(typeFileZip == 1) {
+					returnResp = MImportRunExtractor(@"unzip", @[@"-q", @"-o", path1, @"-d", pathDest]);
+				} else {
+					NSString *destWithSlash = [pathDest hasSuffix:@"/"] ? pathDest : [pathDest stringByAppendingString:@"/"];
+					returnResp = MImportRunExtractor(@"unrar", @[@"x", @"-o+", @"-ow", @"-tsmca", path1, destWithSlash]);
+				}
+				if(!returnResp) {
+					errorInfo = @"extraction failed";
+				}
+			} @catch (NSException *ex) {
+				returnResp = NO;
+				errorInfo = [ex reason] ?: @"extraction failed";
+			}
 		} else if(operationType == fileOperationCopy) {
 			NSError* error = nil;
 			returnResp = [[NSFileManager defaultManager] copyItemAtPath:path1 toPath:path2 error:&error];
@@ -362,15 +445,20 @@ static int isFileZipAtPath(NSString* path)
 	}];
 }
 %new
-- (void)mimportChecker
+static void MImportSBRunChecker(void)
 {
 	@autoreleasepool {
 		if(access(MImportRunningFlagPath(), F_OK) == 0) {
 			if(!_webServer) {
-				[self mimportAllocServer];
+				MImportSBAllocServer();
+			}
+			if(_webServer && _webServer.running && MImportSBLastActivity > 0 && ([NSDate timeIntervalSinceReferenceDate] - MImportSBLastActivity) > SERVER_TIMEOUT_SECONDS) {
+				MImportSBLog(@"inactivity timeout: stopping servers");
+				disableServerAndCleanCache(YES);
 			}
 			if(_webServer != nil && !_webServer.running) {
-				[_webServer startWithPort:PORT_SERVER bonjourName:nil];
+				BOOL startOK = [_webServer startWithPort:PORT_SERVER bonjourName:nil];
+				MImportSBLog([NSString stringWithFormat:@"webserver startWithPort:%d -> %d", PORT_SERVER, startOK]);
 			}			
 		} else {
 			if(_webServer != nil && _webServer.running) {
@@ -384,7 +472,8 @@ static int isFileZipAtPath(NSString* path)
 				_webServerUploader.allowHiddenItems = YES;
 			}
 			if(_webServerUploader != nil && !_webServerUploader.running) {
-				[_webServerUploader startWithPort:PORT_SERVER_SHARE bonjourName:nil];
+				BOOL upOK = [_webServerUploader startWithPort:PORT_SERVER_SHARE bonjourName:nil];
+				MImportSBLog([NSString stringWithFormat:@"uploader startWithPort:%d -> %d", PORT_SERVER_SHARE, upOK]);
 			}			
 		} else {
 			if(_webServerUploader != nil && _webServerUploader.running) {
@@ -393,16 +482,52 @@ static int isFileZipAtPath(NSString* path)
 		}		
 	}
 }
+%new
+- (void)mimportAllocServer
+{
+	MImportSBAllocServer();
+}
+%new
+- (void)mimportChecker
+{
+	MImportSBRunChecker();
+}
 %end
 %end
 
+static void MImportSBInstallCheckerTimer(void)
+{
+	static BOOL installed = NO;
+	@synchronized([MImportServer class]) {
+		if(installed) {
+			return;
+		}
+		installed = YES;
+	}
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[NSTimer scheduledTimerWithTimeInterval:kMaxIdleTimeSeconds target:[MImportServer shared] selector:@selector(mimportSBCheckerTick) userInfo:nil repeats:YES];
+		MImportSBLog(@"checker timer installed");
+	});
+}
+
 %ctor
 {
+	disableServerAndCleanCache(NO);
+	MImportSBLog(@"dylib loaded in SpringBoard; installing checker");
 	Class springBoard = objc_getClass("SpringBoard");
 	if (springBoard &&
 		class_getInstanceMethod(springBoard, @selector(applicationDidFinishLaunching:))) {
 		%init(MImportSpringBoard, SpringBoard = springBoard);
 	}
+	// Do not depend on the SpringBoard launch hook above: install the
+	// checker timer via the app-launch notification, with a delayed
+	// fallback in case the notification already fired before injection.
+	[[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
+		MImportSBInstallCheckerTimer();
+	}];
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		MImportSBInstallCheckerTimer();
+	});
 }
 
 

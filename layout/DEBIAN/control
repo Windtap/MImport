@@ -1,6 +1,6 @@
 Package: com.julioverne.mimport
 Name: MImport
-Version: 0.0.40
+Version: 0.0.41
 Architecture: iphoneos-arm64
 Description: Import Music/Video directly from Music App for iOS 15-17 (rootless & roothide)
 Maintainer: waruhachi
